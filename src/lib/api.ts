@@ -331,11 +331,90 @@ export const booksApi = {
     }),
 
   clearAvailability: (id: number, formatType: 'ebook' | 'audiobook') =>
-    apiRequest<{ success: boolean; book_id: number; format_type: string; ebook_available: boolean; audiobook_available: boolean }>(
+    apiRequest<BookAvailabilityResult>(
       `/api/books/${id}/availability/${formatType}`,
       { method: 'DELETE' }
     ),
+
+  /** Local book record for a Hardcover book, or null if there is none yet. */
+  getByHardcoverId: async (hardcoverId: number): Promise<LocalBook | null> => {
+    try {
+      return await apiRequest<LocalBook>(`/api/books/by-hardcover/${hardcoverId}`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'Book not found') {
+        return null;
+      }
+      throw err;
+    }
+  },
+
+  /** Admin: mark a format available by hand (survives refreshes and syncs). */
+  markAvailable: (id: number, formatType: 'ebook' | 'audiobook') =>
+    apiRequest<BookAvailabilityResult>(
+      `/api/books/${id}/availability/${formatType}`,
+      { method: 'PUT' }
+    ),
+
+  /** Admin: search the default Audiobookshelf server for items to link. */
+  searchAudiobookshelf: (id: number, query?: string) => {
+    const params = query ? `?q=${encodeURIComponent(query)}` : '';
+    return apiRequest<{ query: string; items: AudiobookshelfCandidate[] }>(
+      `/api/books/${id}/audiobookshelf/candidates${params}`
+    );
+  },
+
+  /** Admin: link a book to an Audiobookshelf item. */
+  linkAudiobookshelf: (id: number, itemId: string) =>
+    apiRequest<BookAvailabilityResult>(`/api/books/${id}/audiobookshelf`, {
+      method: 'PUT',
+      body: JSON.stringify({ item_id: itemId }),
+    }),
+
+  /** Admin: remove the Audiobookshelf link (availability marks stay). */
+  unlinkAudiobookshelf: (id: number) =>
+    apiRequest<BookAvailabilityResult>(`/api/books/${id}/audiobookshelf`, {
+      method: 'DELETE',
+    }),
 };
+
+export interface LocalBook {
+  id: number;
+  title: string;
+  author: string;
+  hardcover_id?: number | null;
+  isbn?: string | null;
+  ebook_available: boolean;
+  audiobook_available: boolean;
+  ebook_manually_available: boolean;
+  audiobook_manually_available: boolean;
+  audiobookshelf_id?: string | null;
+}
+
+export interface BookAvailabilityResult {
+  success: boolean;
+  book_id: number;
+  format_type?: string;
+  ebook_available: boolean;
+  audiobook_available: boolean;
+  ebook_manually_available: boolean;
+  audiobook_manually_available: boolean;
+  audiobookshelf_id?: string | null;
+  updated_requests?: number;
+  unlinked_book_id?: number | null;
+}
+
+export interface AudiobookshelfCandidate {
+  id: string;
+  title?: string | null;
+  subtitle?: string | null;
+  author?: string | null;
+  published_year?: string | number | null;
+  isbn?: string | null;
+  has_audiobook: boolean;
+  has_ebook: boolean;
+  linked_book_id?: number | null;
+  linked_book_title?: string | null;
+}
 
 // Requests API endpoints
 export const requestsApi = {

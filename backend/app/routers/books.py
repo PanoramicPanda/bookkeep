@@ -6,6 +6,13 @@ import structlog
 import httpx
 from app import database, models, schemas, cache
 from app.auth import require_admin, get_current_user
+from typing import Literal, Optional
+from pydantic import BaseModel
+from app.services.manual_availability import (
+    set_manual_availability,
+    link_audiobookshelf_item,
+    abs_item_formats,
+)
 
 logger = structlog.get_logger()
 router = APIRouter()
@@ -98,6 +105,10 @@ async def check_book_availability(book: models.Book, db: Session) -> dict:
             logger.warning("audiobookshelf_availability_check_failed",
                           book_id=book.id,
                           error=str(e))
+
+    # Formats an admin marked by hand stay available even if no source found them
+    ebook_available = ebook_available or bool(book.ebook_manually_available)
+    audiobook_available = audiobook_available or bool(book.audiobook_manually_available)
 
     # Update book availability
     book.ebook_available = ebook_available
@@ -371,3 +382,177 @@ async def refresh_series_availability(series_id: int, db: Session = Depends(data
         "audiobooks_available": audiobook_count,
         "books": results
     }
+
+
+# ---------------------------------------------------------------------------
+# Admin overrides: manual availability and Audiobookshelf linking
+# ---------------------------------------------------------------------------
+
+
+def _get_book_or_404(db: Session, book_id: int) -> models.Book:
+    book = db.query(models.Book).filter(models.Book.id == book_id).first()
+    if not book:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found")
+    return book
+
+
+def _availability_payload(book: models.Book, **extra) -> dict:
+    return {
+        "success": True,
+        "book_id": book.id,
+        "ebook_available": bool(book.ebook_available),
+        "audiobook_available": bool(book.audiobook_available),
+        "ebook_manually_available": bool(book.ebook_manually_available),
+        "audiobook_manually_available": bool(book.audiobook_manually_available),
+        "audiobookshelf_id": book.audiobookshelf_id,
+        **extra,
+    }
+
+
+@router.get("/by-hardcover/{hardcover_id}", response_model=schemas.BookResponse)
+def get_book_by_hardcover_id(
+    hardcover_id: int,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Look up the local book record for a Hardcover book."""
+    book = db.query(models.Book).filter(models.Book.hardcover_id == hardcover_id).first()
+    if not book:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found")
+    return schemas.BookResponse(
+        **{
+            **{k: v for k, v in book.__dict__.items() if not k.startswith('_')},
+            "genres": [g.strip() for g in book.genres.split(',')] if book.genres else [],
+        }
+    )
+
+
+@router.put("/{book_id}/availability/{format_type}")
+def mark_format_available(
+    book_id: int,
+    format_type: Literal["ebook", "audiobook"],
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Admin: mark a format as available by hand. Survives refreshes and syncs."""
+    book = _get_book_or_404(db, book_id)
+    updated = set_manual_availability(db, book, format_type, True)
+    db.commit()
+    logger.info("book_marked_available_manually", book_id=book.id, format=format_type,
+                updated_requests=updated, admin_id=current_user.id)
+    return _availability_payload(book, format_type=format_type, updated_requests=updated)
+
+
+@router.delete("/{book_id}/availability/{format_type}")
+def clear_format_availability(
+    book_id: int,
+    format_type: Literal["ebook", "audiobook"],
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Admin: clear a format's availability (and any manual mark for it)."""
+    book = _get_book_or_404(db, book_id)
+    set_manual_availability(db, book, format_type, False)
+    db.commit()
+    logger.info("book_availability_cleared", book_id=book.id, format=format_type,
+                admin_id=current_user.id)
+    return _availability_payload(book, format_type=format_type)
+
+
+@router.get("/{book_id}/audiobookshelf/candidates")
+async def search_audiobookshelf_candidates(
+    book_id: int,
+    q: Optional[str] = None,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Admin: search the default Audiobookshelf server for items to link."""
+    from app.routers.audiobookshelf import get_default_audiobookshelf_server, search_audiobookshelf_items
+
+    book = _get_book_or_404(db, book_id)
+    server = get_default_audiobookshelf_server(db)
+    if not server:
+        raise HTTPException(status_code=400, detail="No Audiobookshelf server is configured")
+
+    query = (q or book.title or "").strip()
+    if not query:
+        return {"query": query, "items": []}
+
+    items = await search_audiobookshelf_items(server, query, limit=20)
+    item_ids = [item.get("id") for item in items if item.get("id")]
+    linked = {
+        b.audiobookshelf_id: b
+        for b in db.query(models.Book).filter(models.Book.audiobookshelf_id.in_(item_ids)).all()
+    } if item_ids else {}
+
+    results = []
+    seen = set()
+    for item in items:
+        item_id = item.get("id")
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        metadata = (item.get("media") or {}).get("metadata") or {}
+        formats = abs_item_formats(item)
+        linked_book = linked.get(item_id)
+        results.append({
+            "id": item_id,
+            "title": metadata.get("title"),
+            "subtitle": metadata.get("subtitle"),
+            "author": metadata.get("authorName"),
+            "published_year": metadata.get("publishedYear"),
+            "isbn": metadata.get("isbn"),
+            "has_audiobook": formats["audiobook"],
+            "has_ebook": formats["ebook"],
+            "linked_book_id": linked_book.id if linked_book else None,
+            "linked_book_title": linked_book.title if linked_book else None,
+        })
+    return {"query": query, "items": results}
+
+
+class AudiobookshelfLinkRequest(BaseModel):
+    item_id: str
+
+
+@router.put("/{book_id}/audiobookshelf")
+async def link_book_to_audiobookshelf(
+    book_id: int,
+    body: AudiobookshelfLinkRequest,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Admin: link a book to an Audiobookshelf item and mark its formats available."""
+    from app.routers.audiobookshelf import get_default_audiobookshelf_server, get_audiobookshelf_item
+
+    book = _get_book_or_404(db, book_id)
+    server = get_default_audiobookshelf_server(db)
+    if not server:
+        raise HTTPException(status_code=400, detail="No Audiobookshelf server is configured")
+
+    try:
+        item = await get_audiobookshelf_item(server, body.item_id)
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Could not reach Audiobookshelf: {e}")
+    if not item:
+        raise HTTPException(status_code=404, detail="Audiobookshelf item not found")
+
+    result = link_audiobookshelf_item(db, book, item)
+    db.commit()
+    logger.info("book_linked_to_audiobookshelf", book_id=book.id, item_id=body.item_id,
+                admin_id=current_user.id, **result)
+    return _availability_payload(book, **result)
+
+
+@router.delete("/{book_id}/audiobookshelf")
+def unlink_book_from_audiobookshelf(
+    book_id: int,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Admin: remove the Audiobookshelf link. Availability marks are left as they are."""
+    book = _get_book_or_404(db, book_id)
+    book.audiobookshelf_id = None
+    db.add(book)
+    db.commit()
+    logger.info("book_unlinked_from_audiobookshelf", book_id=book.id, admin_id=current_user.id)
+    return _availability_payload(book)

@@ -61,6 +61,9 @@ class Book(Base):
     # Per-format availability tracking
     ebook_available = Column(Boolean, default=False)  # Ebook is available in library
     audiobook_available = Column(Boolean, default=False)  # Audiobook is available in library
+    # Set by an admin: keep the format available even when no sync or refresh finds it
+    ebook_manually_available = Column(Boolean, nullable=False, default=False, server_default="false")
+    audiobook_manually_available = Column(Boolean, nullable=False, default=False, server_default="false")
     last_refreshed = Column(DateTime(timezone=True), nullable=True)
     # Track downloaded release hashes (JSON array of hashes) for duplicate detection
     downloaded_release_hashes = Column(Text, nullable=True)
