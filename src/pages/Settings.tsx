@@ -4,6 +4,7 @@ import ProwlarrSettings from '@/components/settings/ProwlarrSettings';
 import DownloadClientsSettings from '@/components/settings/DownloadClientsSettings';
 import DirectDownloadSettings from '@/components/settings/DirectDownloadSettings';
 import DirectoryPicker from '@/components/settings/DirectoryPicker';
+import NotificationSettings from '@/components/settings/NotificationSettings';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1499,6 +1500,9 @@ export default function Settings() {
 
           {/* OIDC / SSO Settings */}
           <OidcSettingsCard />
+
+          {/* Request notifications (Apprise) */}
+          <NotificationSettings />
         </TabsContent>
 
         <TabsContent value="services" className="space-y-6 mt-6">

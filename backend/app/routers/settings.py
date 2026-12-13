@@ -438,3 +438,84 @@ async def debug_cache_keys(
             namespace="error"
         )
 
+
+
+# ---------------------------------------------------------------------------
+# Notifications (Apprise API)
+# ---------------------------------------------------------------------------
+
+class NotificationSettings(BaseModel):
+    apprise_url: str = ""
+    on_new_request: bool = False
+    public_url: str = ""
+    tag: str = ""
+    locked_fields: List[str] = []
+
+
+class NotificationSettingsUpdate(BaseModel):
+    apprise_url: Optional[str] = None
+    on_new_request: Optional[bool] = None
+    public_url: Optional[str] = None
+    tag: Optional[str] = None
+
+
+_NOTIFICATION_FIELDS = {
+    "apprise_url": "notify_apprise_url",
+    "on_new_request": "notify_on_new_request",
+    "public_url": "notify_public_url",
+    "tag": "notify_apprise_tag",
+}
+
+
+@router.get("/notifications", response_model=NotificationSettings)
+async def get_notification_settings(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Get notification settings (admin only)."""
+    from app.services.notifications import get_notification_config
+    config = get_notification_config(db)
+    locked = [field for field, key in _NOTIFICATION_FIELDS.items() if os.getenv(key.upper())]
+    return NotificationSettings(**config, locked_fields=locked)
+
+
+@router.put("/notifications", response_model=NotificationSettings)
+async def update_notification_settings(
+    update: NotificationSettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Update notification settings (admin only). Fields set via env vars are rejected."""
+    data = update.model_dump(exclude_none=True)
+    for field, value in data.items():
+        key = _NOTIFICATION_FIELDS[field]
+        if os.getenv(key.upper()):
+            raise HTTPException(status_code=400, detail=f"{field} is set via environment variable")
+        if isinstance(value, bool):
+            value = "true" if value else "false"
+        value = value.strip()
+        if field == "apprise_url" and value and not value.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="Apprise URL must start with http:// or https://")
+        set_setting_value(db, key, value)
+    return await get_notification_settings(db, current_user)
+
+
+@router.post("/notifications/test")
+async def test_notification(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Send a test notification to the configured Apprise URL (admin only)."""
+    from app.services.notifications import get_notification_config, send_apprise
+    config = get_notification_config(db)
+    if not config["apprise_url"]:
+        raise HTTPException(status_code=400, detail="No Apprise URL is configured")
+    ok = await send_apprise(
+        config["apprise_url"],
+        "Bookkeep test notification",
+        f"Notifications from Bookkeep are working (sent by **{current_user.username}**).",
+        config["tag"],
+    )
+    if not ok:
+        raise HTTPException(status_code=502, detail="Apprise did not accept the notification; check the URL and the Bookkeep logs")
+    return {"success": True}
