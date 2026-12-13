@@ -13,7 +13,8 @@ fi
 export PYTHONPATH="/app/backend:$PYTHONPATH"
 
 echo "Running database migrations..."
-echo "DATABASE_URL: $DATABASE_URL"
+# Never print the database password to the container logs
+echo "DATABASE_URL: $(printf '%s' "$DATABASE_URL" | sed -E 's#(://[^:/@]+):.*@#\1:***@#')"
 
 cd /app/backend
 
