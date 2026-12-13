@@ -12,6 +12,9 @@ feature can still be offered upstream on its own.
 | `feature/oidc-user-permission-defaults` | fork, upstream PR #96 | Configurable default permissions for new OIDC users. |
 | `pr/93-abs-format-detection` | upstream PR #93 (ntrantham) | Per-item ebook vs audiobook availability from Audiobookshelf. No-op on top of #95, merged for traceability. |
 | `pr/94-prowlarr-magnet-qbittorrent` | upstream PR #94 (ntrantham) | Prowlarr magnet URL selection, qBittorrent 5.x add response. |
+| `fix/hardlink-dir-fallback` | fork | Folder imports fall back to a copy when hardlinking fails across mounts. |
+| `fix/enforce-can-download` | fork | API enforces the per-user `can_download` permission. |
+| `fix/entrypoint-redact-db-url` | fork | Container start no longer logs the DB password. |
 
 Not merged: #83 (Anna's Archive language, adds migration 037), #81 (PWA).
 
