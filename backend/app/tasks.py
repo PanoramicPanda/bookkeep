@@ -513,7 +513,7 @@ async def sync_from_booklore():
             # If still no hardcover identifier, try searching by title/author
             if not hardcover_id_int and not hardcover_slug:
                 try:
-                    hardcover_book_data = await lookup_book_by_title_author(title, author, db)
+                    hardcover_book_data = await lookup_book_by_title_author(title, author, db=db)
                     # Small delay to avoid rate limiting
                     await asyncio.sleep(0.5)
                     if hardcover_book_data:
@@ -1019,8 +1019,8 @@ async def sync_from_audiobookshelf():
                         hardcover_data = await lookup_book_by_title_author(
                             title,
                             author,
-                            published_year,
-                            db
+                            published_year=published_year,
+                            db=db,
                         )
                         await asyncio.sleep(0.5)
 
@@ -1283,7 +1283,7 @@ async def sync_missing_metadata():
                 
                 # Try title/author if no data yet
                 if not hardcover_data and book.title:
-                    hardcover_data = await lookup_book_by_title_author(book.title, book.author, db)
+                    hardcover_data = await lookup_book_by_title_author(book.title, book.author, db=db)
                     await asyncio.sleep(0.5)  # Rate limit protection
                 
                 if hardcover_data:

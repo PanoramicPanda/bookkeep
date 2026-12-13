@@ -5,6 +5,16 @@ export interface LibraryAvailability {
   audiobook: boolean;
 }
 
+/** The fields of a local library book (from /api/books) used for matching. */
+export interface LibraryBookRecord {
+  hardcover_id?: number | null;
+  isbn?: string | null;
+  title?: string | null;
+  author?: string | null;
+  ebook_available?: boolean | null;
+  audiobook_available?: boolean | null;
+}
+
 function normalizeText(value?: string | null): string {
   return (value || '')
     .toLowerCase()
@@ -36,7 +46,7 @@ function authorsOverlap(a?: string | null, b?: string | null): boolean {
   return left.some((author) => right.includes(author));
 }
 
-function matchesLibraryBook(book: Book, libraryBook: any): boolean {
+function matchesLibraryBook(book: Book, libraryBook: LibraryBookRecord): boolean {
   const hardcoverMatch =
     !!book.hardcoverId &&
     !!libraryBook.hardcover_id &&
@@ -63,14 +73,21 @@ function matchesLibraryBook(book: Book, libraryBook: any): boolean {
 
 export function getLibraryAvailability(
   book: Book,
-  libraryBooks: any[],
+  libraryBooks: LibraryBookRecord[],
 ): LibraryAvailability {
   const matches = libraryBooks.filter((libraryBook) =>
     matchesLibraryBook(book, libraryBook),
   );
 
+  // The backend already reports availability (matched by Hardcover ID and
+  // edition ISBNs). The client-side list is capped and only supplements it,
+  // so never let it hide availability the server reported.
   return {
-    ebook: matches.some((item) => Boolean(item.ebook_available)),
-    audiobook: matches.some((item) => Boolean(item.audiobook_available)),
+    ebook:
+      Boolean(book.ebookAvailable) ||
+      matches.some((item) => Boolean(item.ebook_available)),
+    audiobook:
+      Boolean(book.audiobookAvailable) ||
+      matches.some((item) => Boolean(item.audiobook_available)),
   };
 }
