@@ -133,6 +133,11 @@ export default function Admin() {
     );
   };
 
+  const openNoteDialog = (request: BookRequest) => {
+    setAdminNote(request.adminNotes || '');
+    setNoteDialog({ open: true, request });
+  };
+
   const handleAddNote = () => {
     if (noteDialog.request && adminNote) {
       updateRequestMutation.mutate(
@@ -235,15 +240,26 @@ export default function Admin() {
                     <TableCell className="text-muted-foreground">
                       {new Date(request.createdAt).toLocaleDateString()}
                     </TableCell>
-                    <TableCell className="text-muted-foreground max-w-32 truncate">
-                      {request.notes || '—'}
+                    <TableCell className="text-muted-foreground max-w-32">
+                      {request.notes ? (
+                        <button
+                          type="button"
+                          className="block w-full truncate text-left hover:text-foreground hover:underline"
+                          title={request.notes}
+                          onClick={() => openNoteDialog(request)}
+                        >
+                          {request.notes}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setNoteDialog({ open: true, request })}
+                          onClick={() => openNoteDialog(request)}
                         >
                           <MessageSquare className="h-4 w-4" />
                         </Button>
@@ -287,14 +303,24 @@ export default function Admin() {
       <Dialog open={noteDialog.open} onOpenChange={(open) => setNoteDialog({ open, request: null })}>
         <DialogContent className="bg-card border-border">
           <DialogHeader>
-            <DialogTitle className="text-foreground">Add Admin Note</DialogTitle>
+            <DialogTitle className="text-foreground">Request Notes</DialogTitle>
             <DialogDescription className="text-muted-foreground">
-              Add a note for "{noteDialog.request?.book?.title || 'this request'}"
+              Notes for "{noteDialog.request?.book?.title || 'this request'}"
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            {noteDialog.request?.notes && (
+              <div className="space-y-2">
+                <Label className="text-foreground">
+                  Note from {noteDialog.request.userName || 'the requester'}
+                </Label>
+                <p className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-secondary/50 p-3 text-sm text-foreground">
+                  {noteDialog.request.notes}
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label className="text-foreground">Note</Label>
+              <Label className="text-foreground">Admin note</Label>
               <Textarea
                 value={adminNote}
                 onChange={(e) => setAdminNote(e.target.value)}
