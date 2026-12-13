@@ -22,11 +22,34 @@ echo "Checking Alembic version..."
 ALEMBIC_CURRENT=$(python -m alembic -c alembic.ini current 2>&1)
 echo "Alembic current: $ALEMBIC_CURRENT"
 
-# If there is no alembic_version table the command prints nothing or errors.
-# This happens when the DB was bootstrapped via SQLAlchemy create_all without
-# Alembic ever having run (legacy deployments).  We detect this and stamp the
-# database at the correct revision so Alembic only runs the truly new migrations.
-if ! echo "$ALEMBIC_CURRENT" | grep -q "(head)\|Rev:"; then
+# Legacy deployments were bootstrapped via SQLAlchemy create_all without Alembic
+# ever having run, so they have no alembic_version row.  Detect that directly in
+# the database and stamp the correct revision so Alembic only runs the truly new
+# migrations.  (Do not parse `alembic current`: it prints "036" without "(head)"
+# whenever the code adds a new migration, which used to look like "untracked" and
+# stamped the new head without running it.)
+ALEMBIC_TRACKED=$(python -c "
+import os
+from sqlalchemy import create_engine, inspect, text
+engine = create_engine(os.environ['DATABASE_URL'])
+try:
+    with engine.connect() as conn:
+        if not inspect(conn).has_table('alembic_version'):
+            print('no')
+        else:
+            row = conn.execute(text('select version_num from alembic_version limit 1')).first()
+            print('yes' if row and row[0] else 'no')
+except Exception:
+    print('error')
+" 2>/dev/null || echo "error")
+echo "Alembic tracking: $ALEMBIC_TRACKED"
+
+if [ "$ALEMBIC_TRACKED" = "error" ]; then
+    echo "ERROR: could not read the alembic_version table. Is the database reachable?"
+    exit 1
+fi
+
+if [ "$ALEMBIC_TRACKED" = "no" ]; then
     echo "No Alembic version found. Checking whether the database already has tables..."
 
     TABLES_EXIST=$(python -c "
