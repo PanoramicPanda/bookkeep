@@ -4,6 +4,7 @@ from sqlalchemy import func
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 import structlog
+from app.services.notifications import notify_new_request, notify_series_request
 from app import database, models, schemas
 from app.cache import get_cached, set_cached, delete_cached, make_cache_key, CACHE_TTL, clear_cache_pattern
 from app.auth import get_current_user, require_admin
@@ -181,6 +182,8 @@ async def create_request(
         await delete_cached(make_cache_key("requests_by_hardcover", hardcover_id=book.hardcover_id))
         # Also clear batch caches that might contain this book
         await clear_cache_pattern("requests_by_hardcover_batch:*")
+
+    notify_new_request(db, db_request)
 
     return db_request
 
@@ -452,6 +455,7 @@ async def request_series(
     already_requested = 0
     failed_count = 0
     failed_books = []  # Track which books failed for better user feedback
+    newly_requested_books = []  # For the request notification
 
     for book in books_in_series:
         # Check if book is already available for this format
@@ -496,6 +500,7 @@ async def request_series(
         )
         db.add(new_request)
         db.flush()  # Get the ID
+        newly_requested_books.append(book)
         
         # Trigger download if auto-approved
         if should_auto_approve:
@@ -559,6 +564,9 @@ async def request_series(
     # Clear all batch caches (they contain combinations of hardcover IDs)
     # This is a bit aggressive but necessary since batch caches contain arbitrary combinations
     await clear_cache_pattern("requests_by_hardcover_batch:*")
+
+    series_name = next((b.series for b in books_in_series if b.series), None) or f"Series {series_id}"
+    notify_series_request(db, current_user, series_name, format, newly_requested_books)
 
     logger.info("series_request_complete",
                series_id=series_id,

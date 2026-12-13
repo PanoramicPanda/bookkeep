@@ -552,7 +552,27 @@ export const usersApi = {
 };
 
 // Settings API endpoints
+export interface NotificationSettings {
+  apprise_url: string;
+  on_new_request: boolean;
+  public_url: string;
+  tag: string;
+  locked_fields: string[];
+}
+
 export const settingsApi = {
+  getNotifications: () =>
+    apiRequest<NotificationSettings>('/api/settings/notifications'),
+
+  updateNotifications: (update: Partial<Omit<NotificationSettings, 'locked_fields'>>) =>
+    apiRequest<NotificationSettings>('/api/settings/notifications', {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    }),
+
+  testNotification: () =>
+    apiRequest<{ success: boolean }>('/api/settings/notifications/test', { method: 'POST' }),
+
   checkHardcoverToken: () =>
     apiRequest<{ has_hardcover_token: boolean }>('/api/settings/hardcover-token/check'),
 
