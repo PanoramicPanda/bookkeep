@@ -99,6 +99,9 @@ class BookResponse(BookBase):
     id: int
     ebook_available: bool = False
     audiobook_available: bool = False
+    ebook_manually_available: bool = False
+    audiobook_manually_available: bool = False
+    audiobookshelf_id: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 

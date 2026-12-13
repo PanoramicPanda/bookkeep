@@ -4,6 +4,7 @@ from sqlalchemy import func
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 import structlog
+from app.services.manual_availability import apply_manual_overrides
 from app import database, models, schemas
 from app.cache import get_cached, set_cached, delete_cached, make_cache_key, CACHE_TTL, clear_cache_pattern
 from app.auth import get_current_user, require_admin
@@ -390,6 +391,8 @@ async def clear_requests_for_book(
         # Clear all format availability
         book.ebook_available = False
         book.audiobook_available = False
+    # Formats an admin marked available by hand are not reset by clearing requests
+    apply_manual_overrides(book)
     db.add(book)
     
     db.commit()
@@ -655,6 +658,7 @@ async def clear_series_requests(
             if book:
                 book.ebook_available = False
                 book.audiobook_available = False
+                apply_manual_overrides(book)
                 db.add(book)
     
     db.commit()

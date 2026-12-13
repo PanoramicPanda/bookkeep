@@ -150,6 +150,20 @@ async def search_audiobookshelf_items(
     return results
 
 
+async def get_audiobookshelf_item(
+    server: models.AudiobookshelfServer,
+    item_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Fetch a single Audiobookshelf library item by id (None if not found)."""
+    url = f"{server.url.rstrip('/')}/api/items/{item_id}"
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False) as client:
+        response = await client.get(url, headers=_auth_headers(server))
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
 async def get_all_audiobookshelf_items(server: models.AudiobookshelfServer) -> List[Dict[str, Any]]:
     """
     Get all audiobook items from Audiobookshelf.

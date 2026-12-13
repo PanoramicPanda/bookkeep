@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { RequestDialog } from '@/components/books/RequestDialog';
 import { SearchReleaseDialog } from '@/components/books/SearchReleaseDialog';
 import { BookCard } from '@/components/books/BookCard';
+import { AdminAvailabilityPanel } from '@/components/books/AdminAvailabilityPanel';
 import { useBookDetails, useBookPrompts } from '@/hooks/useHardcoverBooks';
 import { requestsApi, booksApi, directDownloadApi } from '@/lib/api';
 import { transformHardcoverBook } from '@/lib/hardcover';
@@ -36,8 +37,7 @@ export default function BookDetails() {
     queryKey: ['book', 'by-hardcover', hardcoverId],
     queryFn: async () => {
       if (!hardcoverId) return null;
-      const books = await booksApi.getAll(0, 1000);
-      return books.find((b: any) => b.hardcover_id === hardcoverId) || null;
+      return booksApi.getByHardcoverId(hardcoverId);
     },
     enabled: hasHardcoverId,
     staleTime: 30_000,
@@ -368,6 +368,17 @@ export default function BookDetails() {
                   </div>
                 )}
               </div>
+
+              {/* Admin: fix availability when automatic matching gets it wrong */}
+              {isAdmin && dbBook && (
+                <AdminAvailabilityPanel
+                  book={dbBook}
+                  invalidateKeys={[
+                    ['book', 'by-hardcover', hardcoverId],
+                    ['requests', 'by-hardcover', hardcoverId],
+                  ]}
+                />
+              )}
 
               {/* Action buttons */}
               <div className="flex flex-wrap justify-center md:justify-start gap-3 pt-4">
