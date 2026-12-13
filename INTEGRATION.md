@@ -15,6 +15,7 @@ feature can still be offered upstream on its own.
 | `fix/hardlink-dir-fallback` | fork | Folder imports fall back to a copy when hardlinking fails across mounts. |
 | `fix/enforce-can-download` | fork | API enforces the per-user `can_download` permission. |
 | `fix/entrypoint-redact-db-url` | fork | Container start no longer logs the DB password. |
+| `fix/entrypoint-alembic-detection` | local fix | Entrypoint read `alembic current` output and, when the DB was one migration behind, stamped head without running it (broke 037 on first deploy). Now reads `alembic_version` directly. |
 | `feature/manual-availability` | fork | Admin "Library status" panel: mark formats available by hand, link a book to an Audiobookshelf item. Adds migration **037**. |
 | `feature/request-notifications` | fork | Apprise notification on new requests (Settings > General > Notifications). |
 
