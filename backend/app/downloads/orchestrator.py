@@ -565,7 +565,10 @@ class DownloadOrchestrator:
                             dest=str(dest_path)
                         )
                     else:
-                        shutil.copytree(str(source), str(dest_path))
+                        # The failed hardlink attempt has already created
+                        # dest_path (and maybe linked some files), so copy
+                        # into it rather than failing with FileExistsError.
+                        shutil.copytree(str(source), str(dest_path), dirs_exist_ok=True)
                         logger.info(
                             "orchestrator_copy_dir_success",
                             task_id=task.id,
