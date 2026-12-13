@@ -449,6 +449,7 @@ class NotificationSettings(BaseModel):
     on_new_request: bool = False
     public_url: str = ""
     tag: str = ""
+    rich_embed: bool = False
     locked_fields: List[str] = []
 
 
@@ -457,6 +458,7 @@ class NotificationSettingsUpdate(BaseModel):
     on_new_request: Optional[bool] = None
     public_url: Optional[str] = None
     tag: Optional[str] = None
+    rich_embed: Optional[bool] = None
 
 
 _NOTIFICATION_FIELDS = {
@@ -464,6 +466,7 @@ _NOTIFICATION_FIELDS = {
     "on_new_request": "notify_on_new_request",
     "public_url": "notify_public_url",
     "tag": "notify_apprise_tag",
+    "rich_embed": "notify_rich_embed",
 }
 
 
