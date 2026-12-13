@@ -16,6 +16,7 @@ feature can still be offered upstream on its own.
 | `fix/enforce-can-download` | fork | API enforces the per-user `can_download` permission. |
 | `fix/entrypoint-redact-db-url` | fork | Container start no longer logs the DB password. |
 | `feature/manual-availability` | fork | Admin "Library status" panel: mark formats available by hand, link a book to an Audiobookshelf item. Adds migration **037**. |
+| `feature/request-notifications` | fork | Apprise notification on new requests (Settings > General > Notifications). |
 
 Not merged: #83 (Anna's Archive language, adds migration 037), #81 (PWA).
 
