@@ -17,7 +17,7 @@ export default function NotificationSettings() {
     queryFn: settingsApi.getNotifications,
   });
 
-  const [form, setForm] = useState({ apprise_url: '', on_new_request: false, public_url: '', tag: '' });
+  const [form, setForm] = useState({ apprise_url: '', on_new_request: false, public_url: '', tag: '', rich_embed: false });
 
   useEffect(() => {
     if (data) {
@@ -26,6 +26,7 @@ export default function NotificationSettings() {
         on_new_request: data.on_new_request,
         public_url: data.public_url,
         tag: data.tag,
+        rich_embed: data.rich_embed,
       });
     }
   }, [data]);
@@ -92,6 +93,21 @@ export default function NotificationSettings() {
           <p className="text-xs text-muted-foreground">
             A stateful Apprise API endpoint (<code>/notify/&lt;key&gt;</code>). Stored encrypted.
           </p>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <Label htmlFor="notify-rich-embed">Rich Discord embed {lockIcon('rich_embed')}</Label>
+            <p className="text-xs text-muted-foreground">
+              Adds the <code>[[label:]]</code>/<code>[[color:]]</code> markers and cover image used by the
+              <code> discordembed://</code> Apprise plugin. Leave off for other Apprise targets.
+            </p>
+          </div>
+          <Switch
+            id="notify-rich-embed"
+            checked={form.rich_embed}
+            disabled={isLoading || locked('rich_embed')}
+            onCheckedChange={(checked) => setForm({ ...form, rich_embed: checked })}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="notify-tag">Apprise tag (optional) {lockIcon('tag')}</Label>

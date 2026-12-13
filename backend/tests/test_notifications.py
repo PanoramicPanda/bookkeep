@@ -17,7 +17,7 @@ from app.services import notifications
 
 @pytest.fixture
 def db(monkeypatch):
-    for key in ("NOTIFY_APPRISE_URL", "NOTIFY_ON_NEW_REQUEST", "NOTIFY_PUBLIC_URL", "NOTIFY_APPRISE_TAG"):
+    for key in ("NOTIFY_APPRISE_URL", "NOTIFY_ON_NEW_REQUEST", "NOTIFY_PUBLIC_URL", "NOTIFY_APPRISE_TAG", "NOTIFY_RICH_EMBED"):
         monkeypatch.delenv(key, raising=False)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -26,13 +26,14 @@ def db(monkeypatch):
     session.close()
 
 
-def _setup(db, enabled=True):
+def _setup(db, enabled=True, rich=False):
     from app.routers.settings import set_setting_value
+    set_setting_value(db, "notify_rich_embed", "true" if rich else "false")
     set_setting_value(db, "notify_apprise_url", "http://apprise:8000/notify/bookkeep")
     set_setting_value(db, "notify_on_new_request", "true" if enabled else "false")
     set_setting_value(db, "notify_public_url", "https://requests.example.com/")
     user = models.User(username="reader", email="r@example.com", is_active=True)
-    book = models.Book(title="Dune", author="Frank Herbert", hardcover_id=312460)
+    book = models.Book(title="Dune", author="Frank Herbert", hardcover_id=312460, cover_url="https://img.example.com/dune.jpg")
     db.add_all([user, book])
     db.commit()
     req = models.BookRequest(book_id=book.id, user_id=user.id, format="audiobook", status="pending", notes="please")
@@ -45,8 +46,8 @@ def _setup(db, enabled=True):
 def _capture(monkeypatch):
     sent = []
 
-    async def fake_send(url, title, body, tag="", notify_type="info"):
-        sent.append({"url": url, "title": title, "body": body, "tag": tag})
+    async def fake_send(url, title, body, tag="", notify_type="info", image_url=None):
+        sent.append({"url": url, "title": title, "body": body, "tag": tag, "image_url": image_url})
         return True
 
     monkeypatch.setattr(notifications, "send_apprise", fake_send)
@@ -123,3 +124,52 @@ def test_settings_endpoints(db):
 
     bad = client.put("/api/settings/notifications", json={"apprise_url": "apprise:8000"})
     assert bad.status_code == 400
+
+
+def test_rich_embed_message_uses_plugin_markers(db, monkeypatch):
+    sent = _capture(monkeypatch)
+    req = _setup(db, rich=True)
+
+    async def run():
+        notifications.notify_new_request(db, req)
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+
+    msg = sent[0]
+    lines = msg["body"].splitlines()
+    assert msg["title"] == "Dune"
+    assert lines[0] == "[[label:New Audiobook Request]]"
+    assert lines[1] == "[[color:F59E0B]]"
+    assert "**Requested by:** reader" in lines
+    # The plugin turns the last standalone link line into the embed's title link.
+    assert lines[-1] == "[Open in Bookkeep](https://requests.example.com/book/312460)"
+    assert msg["image_url"] == "https://img.example.com/dune.jpg"
+
+
+def test_send_apprise_attaches_cover(monkeypatch):
+    import httpx
+
+    seen = {}
+
+    def handler(request: httpx.Request):
+        if request.url.host == "img.example.com":
+            return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+        seen["content_type"] = request.headers["content-type"]
+        seen["body"] = request.content
+        return httpx.Response(200, json={})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        notifications.httpx, "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+    )
+
+    ok = asyncio.run(notifications.send_apprise(
+        "http://apprise:8000/notify/bookkeep", "Dune", "body", image_url="https://img.example.com/dune.jpg"
+    ))
+
+    assert ok
+    assert seen["content_type"].startswith("multipart/form-data")
+    assert b'name="attach"; filename="cover.jpg"' in seen["body"]
+    assert b'name="title"' in seen["body"]

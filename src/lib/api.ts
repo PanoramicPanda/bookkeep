@@ -557,6 +557,7 @@ export interface NotificationSettings {
   on_new_request: boolean;
   public_url: string;
   tag: string;
+  rich_embed: boolean;
   locked_fields: string[];
 }
 
