@@ -1,0 +1,40 @@
+# panda/main integration branch
+
+`panda/main` is the branch deployed to the home server. It is `develop` plus
+**merges** (never squashes or rebases) of independent feature branches, so each
+feature can still be offered upstream on its own.
+
+## Merged into panda/main
+
+| Branch | Source | What it does |
+|---|---|---|
+| `feat/library-availability-in-search` | fork, upstream PR #95 | Library availability in search/discover, better Hardcover matching for synced books. Also contains the ABS format fix from #93 (same hunks). |
+| `feature/oidc-user-permission-defaults` | fork, upstream PR #96 | Configurable default permissions for new OIDC users. |
+| `pr/93-abs-format-detection` | upstream PR #93 (ntrantham) | Per-item ebook vs audiobook availability from Audiobookshelf. No-op on top of #95, merged for traceability. |
+| `pr/94-prowlarr-magnet-qbittorrent` | upstream PR #94 (ntrantham) | Prowlarr magnet URL selection, qBittorrent 5.x add response. |
+
+Not merged: #83 (Anna's Archive language, adds migration 037), #81 (PWA).
+
+Alembic: a single head is required. Check with `alembic heads` in `backend/`
+after every merge; if two branches fork the head, add a merge migration on
+`panda/main` only.
+
+## Workflow
+
+1. **Fix or extend a feature on its own branch**, based on `develop`
+   (or on the feature branch it belongs to). Never commit to `panda/main`
+   directly, except integration-only glue (merge migrations, this file).
+2. Re-merge into the integration branch:
+   ```
+   git checkout panda/main
+   git merge --no-ff <feature-branch>
+   ```
+3. New third-party PRs: fetch them into a local branch, then merge the same way:
+   ```
+   git fetch upstream pull/<N>/head:pr/<N>-<short-name>
+   git merge --no-ff pr/<N>-<short-name>
+   ```
+4. If upstream `develop` moves: `git merge upstream/develop` into `develop`,
+   then merge `develop` into `panda/main`.
+5. Deploy: on the server, `git pull` in the source checkout, then rebuild and
+   recreate only the `bookkeep` service.
