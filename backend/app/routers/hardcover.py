@@ -180,12 +180,32 @@ def _enrich_books_with_availability(books: list, db: Session) -> list:
 
     hardcover_ids = {book.id for book in books if book.id}
 
-    local_books = db.query(Book).filter(
-        or_(
-            Book.hardcover_id.in_(hardcover_ids),
-            Book.isbn.isnot(None),
+    # Only load local rows that can actually match: the Hardcover IDs on this
+    # page, or one of the ISBNs from their editions. Loading every book that
+    # has an ISBN would scan the whole local catalogue on every request.
+    edition_isbns = set()
+    for book in books:
+        for edition in book.editions or []:
+            for isbn in (edition.isbn_10, edition.isbn_13):
+                normalized = _normalize_isbn(isbn)
+                if normalized:
+                    edition_isbns.add(normalized)
+
+    conditions = []
+    if hardcover_ids:
+        conditions.append(Book.hardcover_id.in_(hardcover_ids))
+    if edition_isbns:
+        # Stored ISBNs may contain hyphens or spaces; compare normalized.
+        stored_isbn = func.upper(
+            func.replace(func.replace(Book.isbn, "-", ""), " ", "")
         )
-    ).all()
+        conditions.append(stored_isbn.in_(edition_isbns))
+
+    local_books = (
+        db.query(Book).filter(or_(*conditions)).all()
+        if conditions
+        else []
+    )
 
     by_hardcover_id = {}
     by_isbn = {}
@@ -1073,6 +1093,7 @@ async def lookup_book_by_isbn(
 async def lookup_book_by_title_author(
     title: str,
     author: str = None,
+    *,
     published_year: int = None,
     db: Session = None
 ) -> Optional[dict]:
@@ -1449,11 +1470,22 @@ async def search_books(
             }
             """
 
-            full_result = await execute_graphql(
-                full_books_query,
-                {"ids": search_ids},
-                db=db
-            )
+            try:
+                full_result = await execute_graphql(
+                    full_books_query,
+                    {"ids": search_ids},
+                    db=db
+                )
+            except Exception as e:
+                # The edition lookup only improves availability matching.
+                # If it fails, keep the search results instead of dropping
+                # the whole search.
+                logger.warning(
+                    "search_full_records_failed",
+                    query=query,
+                    error=str(e),
+                )
+                full_result = {}
 
             full_books_data = full_result.get("books", []) or []
 
