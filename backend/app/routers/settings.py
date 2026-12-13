@@ -507,11 +507,18 @@ async def test_notification(
     config = get_notification_config(db)
     if not config["apprise_url"]:
         raise HTTPException(status_code=400, detail="No Apprise URL is configured")
+    body = f"Notifications from Bookkeep are working (sent by **{current_user.username}**)."
+    body_format = "markdown"
+    if config["rich_embed"]:
+        body = "\n".join(["[[label:🔔 Test notification]]", "[[color:#5865F2]]", body]
+                         + ([f"[Open Bookkeep]({config['public_url']})"] if config["public_url"] else []))
+        body_format = "text"
     ok = await send_apprise(
         config["apprise_url"],
-        "Bookkeep test notification",
-        f"Notifications from Bookkeep are working (sent by **{current_user.username}**).",
+        "Bookkeep is connected",
+        body,
         config["tag"],
+        body_format=body_format,
     )
     if not ok:
         raise HTTPException(status_code=502, detail="Apprise did not accept the notification; check the URL and the Bookkeep logs")

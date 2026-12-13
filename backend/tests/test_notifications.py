@@ -46,8 +46,9 @@ def _setup(db, enabled=True, rich=False):
 def _capture(monkeypatch):
     sent = []
 
-    async def fake_send(url, title, body, tag="", notify_type="info", image_url=None):
-        sent.append({"url": url, "title": title, "body": body, "tag": tag, "image_url": image_url})
+    async def fake_send(url, title, body, tag="", notify_type="info", image_url=None, body_format="markdown"):
+        sent.append({"url": url, "title": title, "body": body, "tag": tag, "image_url": image_url,
+                     "format": body_format})
         return True
 
     monkeypatch.setattr(notifications, "send_apprise", fake_send)
@@ -139,25 +140,26 @@ def test_rich_embed_message_uses_plugin_markers(db, monkeypatch):
     msg = sent[0]
     lines = msg["body"].splitlines()
     assert msg["title"] == "Dune"
-    assert lines[0] == "[[label:New Audiobook Request]]"
-    assert lines[1] == "[[color:F59E0B]]"
+    assert lines[0] == "[[label:🎧 New Audiobook Request]]"
+    assert lines[1] == "[[color:#F59E0B]]"
+    assert msg["format"] == "text"
     assert "**Requested by:** reader" in lines
     # The plugin turns the last standalone link line into the embed's title link.
     assert lines[-1] == "[Open in Bookkeep](https://requests.example.com/book/312460)"
     assert msg["image_url"] == "https://img.example.com/dune.jpg"
 
 
-def test_send_apprise_attaches_cover(monkeypatch):
+def test_send_apprise_attaches_cover_and_retries_without_it(monkeypatch):
+    import json
     import httpx
 
-    seen = {}
+    calls = []
 
     def handler(request: httpx.Request):
-        if request.url.host == "img.example.com":
-            return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
-        seen["content_type"] = request.headers["content-type"]
-        seen["body"] = request.content
-        return httpx.Response(200, json={})
+        payload = json.loads(request.content)
+        calls.append(payload)
+        # First call (with attach) is rejected, as Apprise does when it cannot fetch the image.
+        return httpx.Response(400 if "attach" in payload else 200, json={})
 
     real_client = httpx.AsyncClient
     monkeypatch.setattr(
@@ -166,10 +168,11 @@ def test_send_apprise_attaches_cover(monkeypatch):
     )
 
     ok = asyncio.run(notifications.send_apprise(
-        "http://apprise:8000/notify/bookkeep", "Dune", "body", image_url="https://img.example.com/dune.jpg"
+        "http://apprise:8000/notify/bookkeep", "Dune", "body",
+        image_url="https://img.example.com/dune.jpg", body_format="text",
     ))
 
     assert ok
-    assert seen["content_type"].startswith("multipart/form-data")
-    assert b'name="attach"; filename="cover.jpg"' in seen["body"]
-    assert b'name="title"' in seen["body"]
+    assert calls[0]["attach"] == "https://img.example.com/dune.jpg"
+    assert calls[0]["format"] == "text"
+    assert "attach" not in calls[1]

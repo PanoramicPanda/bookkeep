@@ -7,10 +7,11 @@ http://apprise:8000/notify/bookkeep), so where notifications end up
 
 With "rich embed" on, messages use the marker lines understood by the
 discordembed:// Apprise plugin: a standalone [[label:...]] line becomes
-the embed author, [[color:RRGGBB]] its colour, the last standalone
-[text](url) line its title link, and an attached image its thumbnail.
-Leave it off for plain Apprise targets, which would show those lines
-as text.
+the embed author, [[color:#RRGGBB]] its colour, the last standalone
+[text](url) line its title link, and the attached cover its thumbnail.
+These are sent with format "text" so Apprise passes the markdown through
+untouched (Discord renders it). Leave it off for plain Apprise targets,
+which would show those lines as text.
 
 Sending never raises: a broken notifier must not break making a request.
 """
@@ -34,9 +35,8 @@ NOTIFY_RICH_EMBED = "notify_rich_embed"
 
 FORMAT_LABELS = {"ebook": "eBook", "audiobook": "Audiobook"}
 # Same palette as the notifier bridge's Audiobookshelf source
-FORMAT_COLORS = {"audiobook": "F59E0B", "ebook": "10B981", "both": "8B5CF6"}
-
-MAX_COVER_BYTES = 5 * 1024 * 1024
+FORMAT_COLORS = {"audiobook": "#F59E0B", "ebook": "#10B981", "both": "#8B5CF6"}
+FORMAT_EMOJI = {"audiobook": "🎧", "ebook": "📖"}
 
 # Keep references so fire-and-forget tasks are not garbage collected mid-send
 _pending_tasks: set = set()
@@ -61,20 +61,8 @@ def get_notification_config(db: Session) -> Dict[str, Any]:
     }
 
 
-async def _fetch_image(client: httpx.AsyncClient, url: str) -> Optional[Dict[str, Any]]:
-    """Download an image to attach (used as the embed thumbnail). None on any failure."""
-    try:
-        response = await client.get(url, follow_redirects=True)
-        content_type = response.headers.get("content-type", "").split(";")[0].strip()
-        if response.status_code != 200 or not content_type.startswith("image/"):
-            return None
-        if len(response.content) > MAX_COVER_BYTES:
-            return None
-        extension = content_type.split("/")[-1].replace("jpeg", "jpg") or "jpg"
-        return {"filename": f"cover.{extension}", "content": response.content, "content_type": content_type}
-    except httpx.HTTPError as e:
-        logger.info("notification_cover_fetch_failed", error=str(e))
-        return None
+async def _post(client: httpx.AsyncClient, url: str, fields: Dict[str, Any]) -> httpx.Response:
+    return await client.post(url, json=fields)
 
 
 async def send_apprise(
@@ -84,27 +72,32 @@ async def send_apprise(
     tag: str = "",
     notify_type: str = "info",
     image_url: Optional[str] = None,
+    body_format: str = "markdown",
 ) -> bool:
-    """POST one notification to an Apprise API URL. Returns True on success."""
+    """POST one notification to an Apprise API URL. Returns True on success.
+
+    An image is passed as an ``attach`` URL that Apprise downloads itself
+    (the discordembed plugin shows it as the thumbnail). If Apprise rejects
+    the request because of the attachment (HTTP 400), nothing was sent, so
+    try once more without it.
+    """
     fields: Dict[str, Any] = {
         "title": title,
         "body": body,
         "type": notify_type,
-        "format": "markdown",
+        "format": body_format,
     }
     if tag:
         fields["tag"] = tag
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            image = await _fetch_image(client, image_url) if image_url else None
-            if image:
-                response = await client.post(
-                    url,
-                    data=fields,
-                    files=[("attach", (image["filename"], image["content"], image["content_type"]))],
-                )
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            if image_url:
+                response = await _post(client, url, {**fields, "attach": image_url})
+                if response.status_code == 400:
+                    logger.info("notification_retry_without_attachment")
+                    response = await _post(client, url, fields)
             else:
-                response = await client.post(url, json=fields)
+                response = await _post(client, url, fields)
         if response.status_code >= 400:
             logger.warning("notification_failed", status_code=response.status_code,
                            response=response.text[:200])
@@ -112,7 +105,7 @@ async def send_apprise(
         logger.info("notification_sent", title=title)
         return True
     except httpx.HTTPError as e:
-        logger.warning("notification_failed", error=str(e))
+        logger.warning("notification_failed", error=type(e).__name__)
         return False
 
 
@@ -148,7 +141,7 @@ def build_new_request_message(
     if config.get("rich_embed"):
         color_key = formats[0] if len(formats) == 1 else "both"
         lines = [
-            f"[[label:New {format_text} Request]]",
+            f"[[label:{FORMAT_EMOJI.get(formats[0], '📚') if len(formats) == 1 else '📚'} New {format_text} Request]]",
             f"[[color:{FORMAT_COLORS.get(color_key, FORMAT_COLORS['both'])}]]",
             f"**Author:** {book.author}",
             f"**Requested by:** {user.username}",
@@ -158,7 +151,7 @@ def build_new_request_message(
             lines.append(f"**Note:** {notes}")
         if link:
             lines.extend(["", f"[Open in Bookkeep]({link})"])
-        return {"title": book.title, "body": "\n".join(lines), "image_url": book.cover_url}
+        return {"title": book.title, "body": "\n".join(lines), "image_url": book.cover_url, "format": "text"}
 
     lines = [
         f"**{book.title}** by {book.author}",
@@ -169,7 +162,7 @@ def build_new_request_message(
         lines.append(f"Note: {notes}")
     if link:
         lines.append(f"[Open in Bookkeep]({link})")
-    return {"title": f"New {format_text} request: {book.title}", "body": "\n".join(lines), "image_url": None}
+    return {"title": f"New {format_text} request: {book.title}", "body": "\n".join(lines), "image_url": None, "format": "markdown"}
 
 
 def build_series_request_message(
@@ -189,20 +182,21 @@ def build_series_request_message(
 
     if config.get("rich_embed"):
         lines = [
-            f"[[label:New {label} Series Request]]",
+            f"[[label:{FORMAT_EMOJI.get(format_type, '📚')} New {label} Series Request]]",
             f"[[color:{FORMAT_COLORS.get(format_type, FORMAT_COLORS['both'])}]]",
             f"**Requested by:** {user.username}",
             f"**Books:** {len(books)}",
             "",
             *items,
         ]
-        return {"title": series_name, "body": "\n".join(lines), "image_url": books[0].cover_url}
+        return {"title": series_name, "body": "\n".join(lines), "image_url": books[0].cover_url, "format": "text"}
 
     lines = [f"Requested by **{user.username}**", *items]
     return {
         "title": f"New series request: {series_name} ({len(books)} {label}s)",
         "body": "\n".join(lines),
         "image_url": None,
+        "format": "markdown",
     }
 
 
@@ -220,7 +214,7 @@ def notify_new_request(db: Session, request: models.BookRequest) -> None:
         return
     _fire_and_forget(send_apprise(
         config["apprise_url"], message["title"], message["body"], config["tag"],
-        image_url=message["image_url"],
+        image_url=message["image_url"], body_format=message["format"],
     ))
 
 
@@ -240,5 +234,5 @@ def notify_series_request(
         return
     _fire_and_forget(send_apprise(
         config["apprise_url"], message["title"], message["body"], config["tag"],
-        image_url=message["image_url"],
+        image_url=message["image_url"], body_format=message["format"],
     ))
