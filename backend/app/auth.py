@@ -95,3 +95,13 @@ def require_admin(current_user: models.User = Depends(get_current_user)) -> mode
             detail="Admin privileges required"
         )
     return current_user
+
+
+def require_can_download(current_user: models.User = Depends(get_current_user)) -> models.User:
+    """Require the per-user download permission (admins always have it)."""
+    if not current_user.is_admin and not current_user.can_download:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to download"
+        )
+    return current_user

@@ -13,7 +13,7 @@ import json
 
 from ..database import get_db
 from ..models import Book, ProwlarrServer, DownloadClient, DownloadTask, AppSettings, DirectDownloadSettings
-from app.auth import require_admin, get_current_user
+from app.auth import require_admin, get_current_user, require_can_download
 from app import models
 from ..downloads.prowlarr import ProwlarrSource
 from ..downloads import DownloadOrchestrator
@@ -134,7 +134,7 @@ async def search_releases(
     book_id: int,
     format_type: str,  # "ebook" or "audiobook"
     source_filter: Optional[str] = None,  # "prowlarr", "direct", or None for all
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_can_download),
     db: Session = Depends(get_db)
 ):
     """
@@ -295,7 +295,7 @@ async def search_releases(
 @router.post("/download", response_model=DownloadResponse)
 async def start_download(
     request: DownloadRequest,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_can_download),
     db: Session = Depends(get_db)
 ):
     """
@@ -385,7 +385,7 @@ async def start_download(
 async def auto_download(
     book_id: int,
     format_type: str,  # "ebook" or "audiobook"
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_can_download),
     db: Session = Depends(get_db)
 ):
     """
@@ -537,7 +537,7 @@ async def get_download_task_log(
 @router.post("/import/{task_id}")
 async def import_download(
     task_id: int,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_can_download),
     db: Session = Depends(get_db)
 ):
     """
