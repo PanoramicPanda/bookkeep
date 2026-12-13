@@ -16,6 +16,7 @@ feature can still be offered upstream on its own.
 | `fix/enforce-can-download` | fork | API enforces the per-user `can_download` permission. |
 | `fix/entrypoint-redact-db-url` | fork | Container start no longer logs the DB password. |
 | `fix/entrypoint-alembic-detection` | local fix | Entrypoint read `alembic current` output and, when the DB was one migration behind, stamped head without running it (broke 037 on first deploy). Now reads `alembic_version` directly. |
+| `fix/admin-request-notes` | local fix | Admin requests table truncated the requester's note with no way to read it; clicking it now opens the full note (and pre-fills the existing admin note). |
 | `feature/manual-availability` | fork | Admin "Library status" panel: mark formats available by hand, link a book to an Audiobookshelf item. Adds migration **037**. |
 | `feature/request-notifications` | fork | Apprise notification on new requests (Settings > General > Notifications). |
 
